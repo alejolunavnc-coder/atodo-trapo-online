@@ -16,7 +16,13 @@ export async function POST(req: Request) {
     if (!productId || variantIds.length !== 1) return NextResponse.json({ error: "Seleccioná una variante válida" }, { status: 400 });
     try {
       const registry = await readRegistry();
-      const image = registry.variants[variantIds[0]];
+      let image = registry.variants[variantIds[0]];
+      if (!variantIds[0].startsWith(`${productId}-`)) return NextResponse.json({ error: "Variante inválida" }, { status: 400 });
+      if (!image) {
+        const sourceUrl = String(data.get("sourceUrl") || "").trim();
+        if (!/^https?:\/\/[^\s]+$/i.test(sourceUrl)) return NextResponse.json({ error: "La fotografía no tiene una URL válida" }, { status: 400 });
+        image = { publicId: `legacy/${variantIds[0]}`, version: 0, sourceUrl };
+      }
       if (!image) return NextResponse.json({ error: "La variante no tiene una imagen administrada" }, { status: 400 });
       registry.products[productId] = image;
       const saved = await writeRegistry(registry);
