@@ -12,6 +12,19 @@ export async function POST(req: Request) {
   const productId = String(data.get("productId") || "");
   const variantIds = String(data.get("variantIds") || "").split(",").map(x => x.trim()).filter(Boolean);
   const target = String(data.get("target") || "variants");
+  if (target === "reuse-general") {
+    if (!productId || variantIds.length !== 1) return NextResponse.json({ error: "Seleccioná una variante válida" }, { status: 400 });
+    try {
+      const registry = await readRegistry();
+      const image = registry.variants[variantIds[0]];
+      if (!image) return NextResponse.json({ error: "La variante no tiene una imagen administrada" }, { status: 400 });
+      registry.products[productId] = image;
+      const saved = await writeRegistry(registry);
+      return NextResponse.json({ ok: true, registry: saved });
+    } catch (e) {
+      return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo asignar la imagen general" }, { status: 502 });
+    }
+  }
   if (!(file instanceof File) || file.size === 0) return NextResponse.json({ error: "Seleccioná una imagen" }, { status: 400 });
   if (!TIPOS.has(file.type)) return NextResponse.json({ error: "Usá JPG, PNG o WebP" }, { status: 400 });
   if (file.size > MAX) return NextResponse.json({ error: "La imagen supera 12 MB" }, { status: 400 });
