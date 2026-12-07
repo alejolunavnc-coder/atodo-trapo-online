@@ -2,6 +2,7 @@ import crypto from "crypto";
 
 export type ManagedImage = {
   publicId: string;
+  sourceUrl?: string;
   version: number;
   format?: string;
   width?: number;
@@ -41,6 +42,7 @@ function sign(params: Record<string, string | number>, secret: string) {
 }
 
 export function deliveryUrl(image: ManagedImage, mode: "card" | "detail" = "card") {
+  if (image.sourceUrl) return image.sourceUrl;
   const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME || process.env.CLOUDINARY_CLOUD_NAME || "equm866o";
   const transform = mode === "detail" ? "f_auto,q_auto,c_limit,w_1100" : "f_auto,q_auto,c_limit,w_500";
   return `https://res.cloudinary.com/${cloud}/image/upload/${transform}/v${image.version}/${image.publicId}`;
