@@ -4,5 +4,5 @@ export const contactoConfig = {
     usuario: "@atodo_trapo01",
   },
 
-  whatsapp: "5493765225808",
+  whatsapp: "5493764899187",
 };
