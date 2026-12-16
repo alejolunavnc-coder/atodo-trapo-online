@@ -1,26 +1,29 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import manifest from "@/src/generated/imagenes-productos.json";
 
 const locales = manifest as Record<string, { tarjeta?: string; detalle?: string }>;
 
-export default function ImagenCarrito({ src, alt }: { src?: string; alt: string }) {
-  const original = String(src || "").trim();
-  const local = locales[original]?.tarjeta || locales[original]?.detalle || "";
-  const [actual, setActual] = useState(local || original);
-
-  useEffect(() => { setActual(local || original); }, [local, original]);
-
-  const fallo = () => {
-    if (actual !== original && original) setActual(original);
-    else setActual("");
-  };
+function ImagenConAlternativas({ fuentes, alt }: { fuentes: string[]; alt: string }) {
+  const [indice, setIndice] = useState(0);
+  const actual = fuentes[indice];
 
   return actual ? (
-    <img src={actual} alt={alt} loading="lazy" onError={fallo}
+    <img key={actual} src={actual} alt={alt} loading="eager"
+      onError={() => setIndice(i => i === indice ? i + 1 : i)}
       className="w-full h-full object-contain p-1.5" />
   ) : (
     <span className="text-2xl" aria-label="Imagen no disponible">🛒</span>
   );
+}
+
+export default function ImagenCarrito({ src, alt }: { src?: string; alt: string }) {
+  const original = String(src || "").trim();
+  const local = locales[original];
+  const fuentes = [...new Set([local?.tarjeta, local?.detalle, original].filter(
+    (valor): valor is string => Boolean(valor)
+  ))];
+
+  return <ImagenConAlternativas key={JSON.stringify(fuentes)} fuentes={fuentes} alt={alt} />;
 }
