@@ -3,11 +3,10 @@ import ImagenCarrito from "@/src/components/carrito/ImagenCarrito";
 
 // [Imports]
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FaWhatsapp } from "react-icons/fa";
 import Image from "next/image";
 import ImagenProductoRapida from "@/src/components/productos/ImagenProductoRapida";
-import Papa from "papaparse";
 import { FaInstagram } from "react-icons/fa";
 import BotonInstalarWeb from "./instalacion/BotonInstalarWeb";
 import {
@@ -44,11 +43,6 @@ import CalculadoraPintura from "./CalculadoraPintura";
 import CalculadoraPiscinaMobile from "./calculadora-piscina/CalculadoraPiscinaMobile";
 import MobileHeaderCompartido from "./MobileHeaderCompartido";
 
-// [Constantes]
-
-const SHEET_URL =
-  "https://docs.google.com/spreadsheets/d/e/2PACX-1vRRonjC9Bv3YGK1Wpr8CN2EZh9370FkdcEXo94iCA-rJPiw7Y2gLT9hipzcTk4UWcFCRQaEvN0XT0Q_/pub?gid=0&single=true&output=csv";
-
 // [Funciones auxiliares]
 
 function precioNumero(valor: any) {
@@ -71,10 +65,13 @@ function formatoPrecio(valor: number) {
 
 // [Componente principal]
 
-export default function MobileHome() {
+export default function MobileHome({ productosIniciales }: { productosIniciales: Producto[] }) {
   // [Estados]
 
-  const [productos, setProductos] = useState<Producto[]>([]);
+  const productos = useMemo(
+    () => productosIniciales.filter((producto) => String(producto.Stock || "").trim().toLowerCase() !== "x"),
+    [productosIniciales],
+  );
   const [categoriaActiva, setCategoriaActiva] = useState("Inicio");
   const [subcategoriaActiva, setSubcategoriaActiva] = useState("Todas");
   const [bannerActual, setBannerActual] = useState(0);
@@ -149,62 +146,6 @@ export default function MobileHome() {
         suave: "#EAF2FF",
         acento: "#F8A400",
       };
-
-  // [Carga de productos]
-
-  useEffect(() => {
-    const normalizarProductos = (filas: Record<string, string>[]) => {
-      const productosNormalizados = filas
-        .map((fila) => {
-          const producto: Record<string, string> = {};
-
-          Object.entries(fila).forEach(([clave, valor]) => {
-            const claveLimpia = clave.replace(/^\uFEFF/, "").trim();
-            producto[claveLimpia] = valor;
-          });
-
-          return producto as Producto;
-        })
-        .filter((producto) => {
-          const stock = String((producto as any).Stock || "")
-            .trim()
-            .toLowerCase();
-
-          return stock !== "x";
-        });
-
-      setProductos(productosNormalizados);
-    };
-
-    const cargarProductos = async () => {
-      try {
-        const respuesta = await fetch("/api/productos");
-        if (!respuesta.ok) throw new Error("No se pudo cargar /api/productos");
-
-        const csv = await respuesta.text();
-
-        Papa.parse<Record<string, string>>(csv, {
-          header: true,
-          skipEmptyLines: true,
-          complete: (resultado) => normalizarProductos(resultado.data),
-          error: () => {
-            throw new Error("No se pudo leer el CSV interno");
-          },
-        });
-      } catch {
-        Papa.parse(SHEET_URL, {
-          download: true,
-          header: true,
-          skipEmptyLines: true,
-          complete: (resultado: Papa.ParseResult<Record<string, string>>) => {
-            normalizarProductos(resultado.data);
-          },
-        });
-      }
-    };
-
-    cargarProductos();
-  }, []);
 
   // [Navegación con el botón Atrás del celular]
 
