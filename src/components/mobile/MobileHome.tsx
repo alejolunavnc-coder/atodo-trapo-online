@@ -2320,17 +2320,9 @@ export default function MobileHome() {
                               </span>
                             )}
 
-                            {item.imagen && (
-                              <Image
-                                src={item.imagen}
-                                alt={item.nombre}
-                                width={140}
-                                height={140}
-                                sizes="30vw"
-                                quality={70}
-                                className="h-[82%] w-[82%] object-contain"
-                              />
-                            )}
+                            <div className="h-[82%] w-[82%]">
+                              <ImagenCarrito src={item.imagen} alt={item.nombre} />
+                            </div>
                           </div>
 
                           <div className="pr-7">
