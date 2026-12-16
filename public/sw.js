@@ -1,4 +1,4 @@
-const CACHE_APP = "atodo-trapo-app-v2";
+const CACHE_APP = "atodo-trapo-app-v3";
 const CACHE_IMAGENES = "atodo-trapo-imagenes-v1";
 const MAX_IMAGENES_CACHE = 700;
 
@@ -86,7 +86,13 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     fetch(event.request).catch(async () => {
-      return (await caches.match(event.request)) || caches.match("/");
+      const guardada = await caches.match(event.request);
+      if (guardada) return guardada;
+      // Nunca entregar HTML a solicitudes de datos o scripts.
+      if (event.request.mode === "navigate") {
+        return (await caches.match("/")) || Response.error();
+      }
+      return Response.error();
     }),
   );
 });
