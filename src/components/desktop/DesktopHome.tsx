@@ -3,7 +3,6 @@
 /* Imports */
 
 import { useState, useEffect, useRef } from "react";
-import Papa from "papaparse";
 
 
 import BotonPaginaWeb from "@/src/components/productos/BotonPaginaWeb";
@@ -31,7 +30,7 @@ import CalculadoraPiscinaPC from "@/src/components/desktop/calculadora-piscina/C
 
 /* Componente principal */
 
-export default function DesktopHome() {
+export default function DesktopHome({ productos }: { productos: Producto[] }) {
 
   /* Estados */
 
@@ -42,7 +41,6 @@ export default function DesktopHome() {
   const [carrito, setCarrito] = useState<CarritoItem[]>([]);
   const [mostrarCarrito, setMostrarCarrito] = useState(false);
   const [carritoAnimado, setCarritoAnimado] = useState(false);
-  const [productos, setProductos] = useState<Producto[]>([]);
   const [coloresSeleccionados, setColoresSeleccionados] = useState<any>({});
   const [fraganciasSeleccionadas, setFraganciasSeleccionadas] = useState<any>({});
   const [tamanosSeleccionados, setTamanosSeleccionados] = useState<any>({});
@@ -85,20 +83,6 @@ export default function DesktopHome() {
   });
 
   /* useEffect */
-
-  useEffect(() => {
-    Papa.parse(
-  "/api/productos",
-      {
-        download: true,
-        header: true,
-        complete: (resultado: Papa.ParseResult<Producto>) => {
-          setProductos(resultado.data);
-
-        },
-      }
-    );
-  }, []);
 
   useEffect(() => {
     if (busqueda.trim() === "") return;
