@@ -1,13 +1,15 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { adminAutorizado } from "@/src/lib/adminAuth";
 import { destroyManagedImage, isReferenced, readRegistry, uploadManagedImage, writeRegistry } from "@/src/lib/imageRegistry";
 
-const MAX = 12 * 1024 * 1024;
+export const maxDuration = 60;
+const MAX = 3 * 1024 * 1024;
 const TIPOS = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export async function POST(req: Request) {
   if (!(await adminAutorizado())) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  const data = await req.formData();
+  const data = await req.formData().catch(() => null);
+  if (!data) return NextResponse.json({ error: "No se pudo recibir la imagen" }, { status: 400 });
   const file = data.get("file");
   const productId = String(data.get("productId") || "");
   const variantIds = String(data.get("variantIds") || "").split(",").map(x => x.trim()).filter(Boolean);
@@ -15,7 +17,7 @@ export async function POST(req: Request) {
   if (target === "reuse-general") {
     if (!productId || variantIds.length !== 1) return NextResponse.json({ error: "Seleccioná una variante válida" }, { status: 400 });
     try {
-      const registry = await readRegistry();
+      const registry = await readRegistry(true);
       let image = registry.variants[variantIds[0]];
       if (!variantIds[0].startsWith(`${productId}-`)) return NextResponse.json({ error: "Variante inválida" }, { status: 400 });
       if (!image) {
@@ -33,14 +35,15 @@ export async function POST(req: Request) {
   }
   if (!(file instanceof File) || file.size === 0) return NextResponse.json({ error: "Seleccioná una imagen" }, { status: 400 });
   if (!TIPOS.has(file.type)) return NextResponse.json({ error: "Usá JPG, PNG o WebP" }, { status: 400 });
-  if (file.size > MAX) return NextResponse.json({ error: "La imagen supera 12 MB" }, { status: 400 });
+  if (file.size > MAX) return NextResponse.json({ error: "La imagen optimizada supera 3 MB" }, { status: 400 });
   if (!productId) return NextResponse.json({ error: "Producto inválido" }, { status: 400 });
+  if (target !== "product" && target !== "variants") return NextResponse.json({ error: "Destino inválido" }, { status: 400 });
+  if (target !== "product" && variantIds.some(id => !id.startsWith(productId + "-"))) return NextResponse.json({ error: "Variante inválida" }, { status: 400 });
   if (target !== "product" && variantIds.length === 0) return NextResponse.json({ error: "Seleccioná al menos una variante" }, { status: 400 });
 
-  let uploaded;
   try {
-    uploaded = await uploadManagedImage(file);
-    const registry = await readRegistry();
+    const registry = await readRegistry(true);
+    const uploaded = await uploadManagedImage(file);
     const oldIds = new Set<string>();
     if (target === "product") {
       if (registry.products[productId]) oldIds.add(registry.products[productId].publicId);
@@ -52,10 +55,13 @@ export async function POST(req: Request) {
       }
     }
     const saved = await writeRegistry(registry);
-    for (const oldId of oldIds) if (oldId !== uploaded.publicId && !isReferenced(saved, oldId)) await destroyManagedImage(oldId);
+    const limpiar = [...oldIds].filter(id => id !== uploaded.publicId && !isReferenced(saved, id));
+    if (limpiar.length) after(async () => {
+      await Promise.allSettled(limpiar.map(id => destroyManagedImage(id)));
+    });
     return NextResponse.json({ ok: true, image: uploaded, registry: saved });
   } catch (e) {
-    if (uploaded?.publicId) await destroyManagedImage(uploaded.publicId).catch(() => {});
+    // Si el guardado no pudo confirmarse, conservar la foto: podría estar referenciada.
     return NextResponse.json({ error: e instanceof Error ? e.message : "No se pudo guardar la imagen" }, { status: 502 });
   }
 }
