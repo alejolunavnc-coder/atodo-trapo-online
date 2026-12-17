@@ -48,15 +48,24 @@ export function deliveryUrl(image: ManagedImage, mode: "card" | "detail" = "card
   return `https://res.cloudinary.com/${cloud}/image/upload/${transform}/v${image.version}/${image.publicId}`;
 }
 
+function validarRegistro(json: unknown): ImageRegistry {
+  const r = json as ImageRegistry;
+  if (!r || r.schema !== 1 || !r.products || !r.variants || typeof r.revision !== "number"
+      || typeof r.products !== "object" || typeof r.variants !== "object"
+      || Array.isArray(r.products) || Array.isArray(r.variants)) {
+    throw new Error("El registro de imágenes no es válido");
+  }
+  return r;
+}
+
 async function fetchRegistryDirect(): Promise<ImageRegistry | null> {
   const { cloud } = cloudConfig();
-  const url = `https://res.cloudinary.com/${cloud}/raw/upload/${REGISTRY_PUBLIC_ID}.json?t=${Date.now()}`;
-  const r = await fetch(url, { cache: "no-store" });
+  // El ID raw ya incluye la extensión .json.
+  const url = `https://res.cloudinary.com/${cloud}/raw/upload/${REGISTRY_PUBLIC_ID}?t=${Date.now()}`;
+  const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
   if (r.status === 404) return null;
-  if (!r.ok) return null;
-  const json = await r.json();
-  if (!json || json.schema !== 1) return null;
-  return json as ImageRegistry;
+  if (!r.ok) throw new Error("No se pudo leer el registro de imágenes");
+  return validarRegistro(await r.json());
 }
 
 async function fetchRegistryAdmin(): Promise<ImageRegistry | null> {
@@ -64,23 +73,26 @@ async function fetchRegistryAdmin(): Promise<ImageRegistry | null> {
   const auth = Buffer.from(`${key}:${secret}`).toString("base64");
   const encoded = encodeURIComponent(REGISTRY_PUBLIC_ID);
   const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/resources/raw/upload/${encoded}`, {
-    headers: { Authorization: `Basic ${auth}` }, cache: "no-store",
+    headers: { Authorization: `Basic ${auth}` }, cache: "no-store", signal: AbortSignal.timeout(8000),
   });
   if (r.status === 404) return null;
-  if (!r.ok) return null;
+  if (!r.ok) throw new Error("Cloudinary no pudo confirmar el registro de imágenes (" + r.status + ")");
   const meta = await r.json();
-  if (!meta.secure_url) return null;
-  const data = await fetch(`${meta.secure_url}?t=${Date.now()}`, { cache: "no-store" });
-  if (!data.ok) return null;
-  return (await data.json()) as ImageRegistry;
+  if (!meta.secure_url) throw new Error("No se encontró la versión actual del registro");
+  const data = await fetch(`${meta.secure_url}?t=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+  if (!data.ok) throw new Error("No se pudo descargar la versión actual del registro");
+  return validarRegistro(await data.json());
 }
 
-export async function readRegistry(): Promise<ImageRegistry> {
-  try {
-    return (await fetchRegistryDirect()) || (await fetchRegistryAdmin()) || emptyRegistry();
-  } catch {
-    return emptyRegistry();
+export async function readRegistry(estricto = false): Promise<ImageRegistry> {
+  if (estricto) {
+    // No escribir nunca sobre un registro vacío generado por un fallo de red.
+    const actual = await fetchRegistryAdmin();
+    if (!actual) throw new Error("No se encontró el registro de imágenes. No se realizaron cambios.");
+    return actual;
   }
+  const directo = await fetchRegistryDirect().catch(() => null);
+  return directo || (await fetchRegistryAdmin().catch(() => null)) || emptyRegistry();
 }
 
 export async function writeRegistry(registry: ImageRegistry): Promise<ImageRegistry> {
@@ -92,15 +104,16 @@ export async function writeRegistry(registry: ImageRegistry): Promise<ImageRegis
     updatedAt: new Date().toISOString(),
   };
   const timestamp = Math.floor(Date.now() / 1000);
-  const params = { overwrite: "true", public_id: REGISTRY_PUBLIC_ID, timestamp };
+  const params = { invalidate: "true", overwrite: "true", public_id: REGISTRY_PUBLIC_ID, timestamp };
   const fd = new FormData();
   fd.set("file", new Blob([JSON.stringify(next)], { type: "application/json" }), "image-registry.json");
   fd.set("api_key", key);
   fd.set("timestamp", String(timestamp));
   fd.set("public_id", REGISTRY_PUBLIC_ID);
   fd.set("overwrite", "true");
+  fd.set("invalidate", "true");
   fd.set("signature", sign(params, secret));
-  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/upload`, { method: "POST", body: fd });
+  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/raw/upload`, { method: "POST", body: fd, signal: AbortSignal.timeout(12000) });
   const j = await r.json();
   if (!r.ok) throw new Error(j?.error?.message || "No se pudo guardar el registro de imágenes");
   return next;
@@ -115,9 +128,9 @@ export async function uploadManagedImage(file: File): Promise<ManagedImage> {
   const fd = new FormData();
   fd.set("file", file); fd.set("api_key", key); fd.set("timestamp", String(timestamp));
   fd.set("public_id", publicId); fd.set("signature", sign(params, secret));
-  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, { method: "POST", body: fd });
+  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, { method: "POST", body: fd, signal: AbortSignal.timeout(22000) });
   const j = await r.json();
-  if (!r.ok) throw new Error(j?.error?.message || "No se pudo subir la imagen");
+  if (!r.ok || !j.public_id || !j.version) throw new Error(j?.error?.message || "No se pudo subir la imagen");
   return { publicId: j.public_id, version: j.version, format: j.format, width: j.width, height: j.height, createdAt: j.created_at };
 }
 
@@ -127,7 +140,7 @@ export async function destroyManagedImage(publicId: string) {
   const timestamp = Math.floor(Date.now() / 1000);
   const params = { invalidate: "true", public_id: publicId, timestamp };
   const body = new URLSearchParams({ public_id: publicId, timestamp: String(timestamp), invalidate: "true", api_key: key, signature: sign(params, secret) });
-  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/destroy`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+  const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/destroy`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body, signal: AbortSignal.timeout(6000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || (j?.result !== "ok" && j?.result !== "not found")) {
     throw new Error(j?.error?.message || "No se pudo eliminar la imagen de Cloudinary");
